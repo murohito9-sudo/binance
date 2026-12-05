@@ -15,4 +15,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+
+      - name: Check JavaScript syntax
+        run: |
+          for file in server.js lib/*.js lib/providers/*.js public/*.js; do
+            node --check "$file"
+          done
       - run: npm test
