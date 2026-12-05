@@ -2077,3 +2077,180 @@ select:focus-visible {
     width: 100%;
   }
 }
+
+/* Nalar 2.0 Intelligence Center */
+.intelligence-dialog {
+  width: min(760px, calc(100% - 24px));
+  max-width: 760px;
+  max-height: min(88dvh, 900px);
+  overflow: auto;
+  padding: 22px;
+}
+.intelligence-dialog::backdrop {
+  background: rgba(24, 35, 30, 0.42);
+  backdrop-filter: blur(3px);
+}
+.intelligence-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+}
+.intelligence-header h2 {
+  margin: 4px 0 0;
+  color: #34443b;
+  font: 700 21px "Manrope", sans-serif;
+}
+.intelligence-intro,
+.intelligence-help {
+  color: #69766f;
+  font-size: 12px;
+  line-height: 1.65;
+}
+.intelligence-status {
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: #f1f5f2;
+  color: #3d6250;
+  font-size: 11px;
+  line-height: 1.6;
+}
+.intelligence-status[data-kind="error"] {
+  background: #fff3f1;
+  color: #8a3932;
+}
+.intelligence-section {
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid #e6ece8;
+}
+.intelligence-section h3 {
+  margin: 0 0 10px;
+  color: #35443c;
+  font: 650 15px "Manrope", sans-serif;
+}
+.intelligence-form {
+  display: grid;
+  gap: 8px;
+}
+.intelligence-form label {
+  margin-top: 5px;
+  color: #596860;
+  font-size: 11px;
+  font-weight: 650;
+}
+.intelligence-form input,
+.intelligence-form textarea,
+.intelligence-form select {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 11px;
+  border: 1px solid #dce5df;
+  border-radius: 9px;
+  outline: none;
+  background: #fff;
+  color: #34443b;
+  font: inherit;
+  font-size: 12px;
+}
+.intelligence-form textarea {
+  min-height: 74px;
+  resize: vertical;
+}
+.intelligence-form input:focus,
+.intelligence-form textarea:focus,
+.intelligence-form select:focus {
+  border-color: #73a895;
+  box-shadow: 0 0 0 3px rgba(90, 150, 124, 0.12);
+}
+.intelligence-actions,
+.intel-record-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 7px;
+}
+.intelligence-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+.intel-record {
+  min-width: 0;
+  padding: 11px 12px;
+  border: 1px solid #e2eae5;
+  border-radius: 10px;
+  background: #fcfdfc;
+}
+.intel-record-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+.intel-record-heading strong {
+  color: #384940;
+  font-size: 12px;
+}
+.intel-record-kind {
+  color: #738078;
+  font-size: 10px;
+}
+.intel-record p {
+  margin: 6px 0;
+  color: #637169;
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.intel-record a {
+  color: #286c5d;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.intel-empty {
+  margin: 10px 0 0;
+  color: #7b8780;
+  font-size: 11px;
+}
+.danger-text {
+  color: #94534b !important;
+}
+.message-sources {
+  display: grid;
+  gap: 5px;
+  margin: 10px 0 2px;
+  padding: 9px 11px;
+  border-left: 2px solid #9dbdaf;
+  background: #f6f9f7;
+}
+.message-sources strong {
+  color: #65736b;
+  font-size: 10px;
+  font-weight: 700;
+}
+.message-sources a {
+  color: #286c5d;
+  font-size: 11px;
+  line-height: 1.45;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  .intelligence-dialog {
+    width: calc(100% - 16px);
+    max-height: 92dvh;
+    padding: 16px;
+  }
+  .intelligence-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .intelligence-actions button {
+    width: 100%;
+  }
+}
