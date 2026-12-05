@@ -343,10 +343,27 @@ async function getMessages(url, res, id, ownerId) {
     "SELECT id, role, content, attachments, feedback, created_at FROM messages WHERE conversation_id = ? ORDER BY seq ASC LIMIT 200",
     [id],
   );
+  const assistantIds = rows.filter((row) => row.role === "assistant").map((row) => row.id);
+  let sourceRows = [];
+  if (assistantIds.length) {
+    const placeholders = assistantIds.map(() => "?").join(",");
+    const [found] = await pool.execute(
+      "SELECT message_id, title, source_url, published_date FROM answer_sources WHERE owner_id = ? AND message_id IN (" + placeholders + ") ORDER BY id ASC",
+      [ownerId, ...assistantIds],
+    );
+    sourceRows = found;
+  }
+  const sourcesByMessage = new Map();
+  for (const source of sourceRows) {
+    const items = sourcesByMessage.get(source.message_id) || [];
+    items.push({ title: source.title, sourceUrl: source.source_url, publishedDate: source.published_date });
+    sourcesByMessage.set(source.message_id, items);
+  }
   sendJson(res, 200, {
     messages: rows.map((row) => ({
       ...row,
       attachments: parseAttachments(row.attachments),
+      sources: sourcesByMessage.get(row.id) || [],
     })),
   });
 }
@@ -565,6 +582,17 @@ async function createMemory(req, res, ownerId) {
   sendJson(res, 201, { memory: { id, ...item } });
 }
 
+async function updateMemory(req, res, id, ownerId) {
+  const body = await readJson(req, 8192);
+  const item = normalizeMemory(body);
+  const [result] = await pool.execute(
+    "UPDATE memories SET kind = ?, title = ?, content = ?, tags = ?, importance = ? WHERE id = ? AND owner_id = ?",
+    [item.kind, item.title, item.content, JSON.stringify(item.tags), item.importance, id, ownerId],
+  );
+  if (!result.affectedRows) return sendJson(res, 404, { error: "Memori tidak ditemukan." });
+  sendJson(res, 200, { memory: { id, ...item } });
+}
+
 async function deleteMemory(req, res, id, ownerId) {
   const [result] = await pool.execute(
     "DELETE FROM memories WHERE id = ? AND owner_id = ?",
@@ -594,6 +622,17 @@ async function createKnowledge(req, res, ownerId) {
     [id, ownerId, item.title, item.content, item.sourceUrl || null, JSON.stringify(item.tags)],
   );
   sendJson(res, 201, { knowledge: { id, ...item } });
+}
+
+async function updateKnowledge(req, res, id, ownerId) {
+  const body = await readJson(req, 16000);
+  const item = normalizeKnowledge(body);
+  const [result] = await pool.execute(
+    "UPDATE knowledge_sources SET title = ?, content = ?, source_url = ?, tags = ? WHERE id = ? AND owner_id = ?",
+    [item.title, item.content, item.sourceUrl || null, JSON.stringify(item.tags), id, ownerId],
+  );
+  if (!result.affectedRows) return sendJson(res, 404, { error: "Sumber pengetahuan tidak ditemukan." });
+  sendJson(res, 200, { knowledge: { id, ...item } });
 }
 
 async function deleteKnowledge(req, res, id, ownerId) {
@@ -849,6 +888,18 @@ async function writeModelStream(req, res, ownerId) {
     } catch (evaluationError) {
       log.warn("ai.evaluation_write_failed", { message: evaluationError.message, conversationId });
     }
+    if (researchResults.length) {
+      try {
+        for (const source of researchResults) {
+          await pool.execute(
+            "INSERT INTO answer_sources (owner_id, message_id, title, source_url, published_date) VALUES (?, ?, ?, ?, ?)",
+            [ownerId, assistantId, source.title.slice(0, 180), source.sourceUrl, source.publishedDate || null],
+          );
+        }
+      } catch (sourceError) {
+        log.warn("ai.source_write_failed", { message: sourceError.message, conversationId });
+      }
+    }
     if (priorAnswerIds.length) {
       const placeholders = priorAnswerIds.map(() => "?").join(",");
       await pool.execute(
@@ -1095,9 +1146,13 @@ async function route(req, res) {
     return sendJson(res, 200, { query, results });
   }
   const memoryMatch = pathname.match(/^\/api\/memories\/([0-9a-f-]{36})$/i);
+  if (memoryMatch && req.method === "PATCH")
+    return updateMemory(req, res, memoryMatch[1], ownerId);
   if (memoryMatch && req.method === "DELETE")
     return deleteMemory(req, res, memoryMatch[1], ownerId);
   const knowledgeMatch = pathname.match(/^\/api\/knowledge\/([0-9a-f-]{36})$/i);
+  if (knowledgeMatch && req.method === "PATCH")
+    return updateKnowledge(req, res, knowledgeMatch[1], ownerId);
   if (knowledgeMatch && req.method === "DELETE")
     return deleteKnowledge(req, res, knowledgeMatch[1], ownerId);
   if (req.method === "POST" && pathname === "/api/chat") {
