@@ -41,22 +41,25 @@ function fakePool(applied = []) {
   };
 }
 
-test("menjalankan migrasi yang belum diterapkan dan mencatatnya", async () => {
+test("menjalankan seluruh migrasi yang belum diterapkan dan mencatatnya", async () => {
   const { runMigrations } = require("../lib/migrations");
+  const expectedFiles = fs.readdirSync(DEFAULT_DIR).filter((file) => file.endsWith(".sql")).sort();
   const pool = fakePool();
   const result = await runMigrations({ pool });
-  assert.deepEqual(result.ran, ["001_baseline.sql", "002_usage_logs.sql"]);
-  assert.equal(result.total, 2);
+  assert.deepEqual(result.ran, expectedFiles);
+  assert.equal(result.total, expectedFiles.length);
   const inserts = pool.queries.filter((q) => /INSERT INTO schema_migrations/.test(q.sql));
-  assert.equal(inserts.length, 2);
-  assert.deepEqual(inserts[0].params, ["001_baseline.sql"]);
+  assert.equal(inserts.length, expectedFiles.length);
+  assert.deepEqual(inserts[0].params, [expectedFiles[0]]);
+  assert.ok(expectedFiles.includes("003_nalar_intelligence.sql"));
 });
 
 test("melewati migrasi yang sudah tercatat sehingga data lama aman", async () => {
   const { runMigrations } = require("../lib/migrations");
+  const expectedFiles = fs.readdirSync(DEFAULT_DIR).filter((file) => file.endsWith(".sql")).sort();
   const pool = fakePool(["001_baseline.sql"]);
   const result = await runMigrations({ pool });
-  assert.deepEqual(result.ran, ["002_usage_logs.sql"]);
+  assert.deepEqual(result.ran, expectedFiles.slice(1));
   const touched = pool.queries.some((q) => /conversations \(/.test(q.sql));
   assert.equal(touched, false);
 });
