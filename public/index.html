@@ -14,6 +14,7 @@
     <script src="/auth.js" defer></script>
     <script src="/spot.js" defer></script>
     <script src="/app.js" defer></script>
+    <script src="/intelligence.js" defer></script>
   </head>
   <body>
     <a class="skip-link" href="#mainContent">Lewati ke percakapan</a>
@@ -126,6 +127,9 @@
             type="button"
           >
             Keluar
+          </button>
+          <button class="text-button" id="openIntelligence" type="button">
+            Memori &amp; pengetahuan
           </button>
           <button
             class="text-button privacy-note"
@@ -661,6 +665,83 @@
           <button class="primary-button" value="cancel">Mengerti</button>
         </div>
       </form>
+    </dialog>
+    <dialog class="small-dialog intelligence-dialog" id="intelligenceDialog" aria-labelledby="intelligenceHeading">
+      <div class="intelligence-header">
+        <div>
+          <p class="eyebrow">NALAR 2.0 · INTELLIGENCE CENTER</p>
+          <h2 id="intelligenceHeading">Memori &amp; pengetahuan</h2>
+        </div>
+        <button class="icon-button" id="closeIntelligence" type="button" aria-label="Tutup">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>
+        </button>
+      </div>
+      <p class="intelligence-intro">Memori membantu Nalar mengingat hal yang kamu pilih. Koreksi yang disimpan menjadi referensi, bukan pelatihan otomatis model. Jangan simpan kata sandi, API key, private key, atau informasi pribadi yang sangat sensitif.</p>
+      <p id="intelligenceStatus" class="intelligence-status" role="status" aria-live="polite">Memeriksa sistem…</p>
+      <section class="intelligence-section">
+        <h3>Memori jangka panjang</h3>
+        <form id="memoryForm" class="intelligence-form">
+          <input type="hidden" id="memoryId" />
+          <label for="memoryKind">Jenis memori</label>
+          <select id="memoryKind">
+            <option value="preference">Preferensi</option>
+            <option value="profile">Profil umum</option>
+            <option value="project">Proyek</option>
+            <option value="goal">Tujuan</option>
+            <option value="fact">Fakta</option>
+            <option value="correction">Koreksi terverifikasi</option>
+          </select>
+          <label for="memoryTitle">Judul</label>
+          <input id="memoryTitle" maxlength="120" required placeholder="Contoh: Gaya jawaban" />
+          <label for="memoryContent">Isi memori</label>
+          <textarea id="memoryContent" maxlength="1600" rows="3" required placeholder="Tuliskan hal yang ingin diingat Nalar"></textarea>
+          <label for="memoryTags">Tag (pisahkan dengan koma)</label>
+          <input id="memoryTags" maxlength="200" placeholder="contoh: bahasa, preferensi" />
+          <label for="memoryImportance">Prioritas</label>
+          <select id="memoryImportance">
+            <option value="1">1 · Rendah</option>
+            <option value="2">2</option>
+            <option value="3" selected>3 · Normal</option>
+            <option value="4">4</option>
+            <option value="5">5 · Tinggi</option>
+          </select>
+          <div class="intelligence-actions">
+            <button class="primary-button" id="saveMemory" type="submit">Simpan memori</button>
+            <button class="secondary-button" id="cancelMemoryEdit" type="button" hidden>Batal edit</button>
+          </div>
+        </form>
+        <div id="memoryList" class="intelligence-list"></div>
+      </section>
+      <section class="intelligence-section">
+        <h3>Basis pengetahuan pribadi</h3>
+        <p class="intelligence-help">Tambahkan catatan atau materi yang ingin dicari kembali saat percakapan relevan.</p>
+        <form id="knowledgeForm" class="intelligence-form">
+          <input type="hidden" id="knowledgeId" />
+          <label for="knowledgeTitle">Judul sumber</label>
+          <input id="knowledgeTitle" maxlength="160" required placeholder="Judul catatan atau dokumen" />
+          <label for="knowledgeUrl">URL sumber HTTPS (opsional)</label>
+          <input id="knowledgeUrl" maxlength="1000" type="url" placeholder="https://..." />
+          <label for="knowledgeContent">Isi catatan</label>
+          <textarea id="knowledgeContent" maxlength="12000" rows="4" required placeholder="Masukkan ringkasan atau materi yang boleh disimpan"></textarea>
+          <label for="knowledgeTags">Tag (pisahkan dengan koma)</label>
+          <input id="knowledgeTags" maxlength="250" placeholder="contoh: sains, pelajaran" />
+          <div class="intelligence-actions">
+            <button class="primary-button" id="saveKnowledge" type="submit">Simpan sumber</button>
+            <button class="secondary-button" id="cancelKnowledgeEdit" type="button" hidden>Batal edit</button>
+          </div>
+        </form>
+        <div id="knowledgeList" class="intelligence-list"></div>
+      </section>
+      <section class="intelligence-section">
+        <h3>Riset web</h3>
+        <p class="intelligence-help">Pencarian hanya aktif setelah pemilik mengatur TAVILY_API_KEY melalui Secrets server. Hasil pencarian adalah referensi yang tetap perlu diperiksa.</p>
+        <form id="researchForm" class="intelligence-form">
+          <label for="researchQuery">Topik riset</label>
+          <input id="researchQuery" maxlength="380" required placeholder="Masukkan topik yang ingin ditelusuri" />
+          <button class="secondary-button" type="submit">Cari sumber</button>
+        </form>
+        <div id="researchResults" class="intelligence-list"></div>
+      </section>
     </dialog>
   </body>
 </html>

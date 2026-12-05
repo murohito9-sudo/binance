@@ -130,3 +130,34 @@ npm test
 ## Lisensi
 
 MIT — lihat [LICENSE](LICENSE).
+
+
+## Nalar 2.0 — intelligence foundation
+
+NALAR 2.0 adds an orchestration layer around the configured language model. It does not train a new foundation model or claim to expose private chain-of-thought.
+
+- **Reasoning Core** — task-oriented system instructions, uncertainty handling, separation of facts/inferences, and final-answer checks.
+- **Skills Engine** — a small allowlisted catalogue for general help, documents, research, coding, and Binance read-only explanations. Skills contain instructions only; they do not execute arbitrary shell commands.
+- **Owner-controlled memory** — create, edit, search, and delete preferences, project notes, goals, facts, and owner-verified corrections. Memory is retrieved by relevance and injected as untrusted reference data.
+- **Knowledge base** — owner-managed notes with optional HTTPS source links, relevant retrieval, and CRUD controls.
+- **Experience evaluation** — structural checks are recorded per answer. A down-vote can include a correction note; a correction only becomes reusable memory when the owner explicitly saves it as a verified correction. This does not fine-tune or retrain the model.
+- **Web research** — optional Tavily Search integration. Configure `TAVILY_API_KEY` as a server secret. If it is absent, local memory and knowledge retrieval continue to work. Search is intentionally not invoked for crypto trading, signal, buy/sell, or execution prompts.
+- **Persistent references** — retrieved web sources are attached to the assistant message and shown again when conversation history is reopened.
+- **Safety boundary** — Binance functionality remains Spot read-only. Nalar must not create, modify, cancel, or submit orders, move assets, or claim to have traded.
+
+### New owner controls
+
+Open **Memori & pengetahuan** from the sidebar to curate memories and knowledge records, run an optional web search, and review current intelligence configuration. Avoid entering passwords, API keys, private keys, or sensitive personal information.
+
+### Nalar 2.0 migration and tests
+
+Migration `003_nalar_intelligence.sql` is additive. It creates separate tables for memories, knowledge sources, answer checks, feedback events, and research references; it does not drop or rewrite conversations/messages.
+
+Run checks with:
+
+```bash
+npm ci
+npm test
+```
+
+Structural evaluation is deliberately modest: it checks answer presence, minimum substance, source-link presence when web research was used, and skill selection. It is not a factuality benchmark or proof that an answer is correct.

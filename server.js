@@ -11,6 +11,12 @@ const { createLogger } = require("./lib/logger");
 const { createLimiter } = require("./lib/rate-limit");
 const { createProviderRegistry } = require("./lib/providers");
 const { runMigrations } = require("./lib/migrations");
+const { selectSkills, listSkills } = require("./lib/skills");
+const { buildSystemMessage } = require("./lib/reasoning");
+const { rankRecords, normalizeMemory, asPromptRecords, cleanText } = require("./lib/memory");
+const { normalizeKnowledge, rankKnowledge } = require("./lib/knowledge");
+const { researchIntent, marketActionIntent, isConfigured: researchConfigured, searchWeb, formatResearchContext } = require("./lib/research");
+const { evaluateAnswer } = require("./lib/evaluation");
 
 const ROOT = __dirname;
 const PUBLIC_DIR = path.join(ROOT, "public");
@@ -29,6 +35,10 @@ const limiters = {
   }),
   upload: createLimiter({
     limit: CONFIG.rateLimit.uploadPerMinute,
+    windowMs: 60_000,
+  }),
+  intelligence: createLimiter({
+    limit: 40,
     windowMs: 60_000,
   }),
 };
@@ -337,10 +347,27 @@ async function getMessages(url, res, id, ownerId) {
     "SELECT id, role, content, attachments, feedback, created_at FROM messages WHERE conversation_id = ? ORDER BY seq ASC LIMIT 200",
     [id],
   );
+  const assistantIds = rows.filter((row) => row.role === "assistant").map((row) => row.id);
+  let sourceRows = [];
+  if (assistantIds.length) {
+    const placeholders = assistantIds.map(() => "?").join(",");
+    const [found] = await pool.execute(
+      "SELECT message_id, title, source_url, published_date FROM answer_sources WHERE owner_id = ? AND message_id IN (" + placeholders + ") ORDER BY id ASC",
+      [ownerId, ...assistantIds],
+    );
+    sourceRows = found;
+  }
+  const sourcesByMessage = new Map();
+  for (const source of sourceRows) {
+    const items = sourcesByMessage.get(source.message_id) || [];
+    items.push({ title: source.title, sourceUrl: source.source_url, publishedDate: source.published_date });
+    sourcesByMessage.set(source.message_id, items);
+  }
   sendJson(res, 200, {
     messages: rows.map((row) => ({
       ...row,
       attachments: parseAttachments(row.attachments),
+      sources: sourcesByMessage.get(row.id) || [],
     })),
   });
 }
@@ -496,6 +523,182 @@ async function validateChatAttachments(input, ownerId, conversationId) {
   return safe;
 }
 
+
+function parseJsonArray(value) {
+  if (Array.isArray(value)) return value;
+  if (typeof value !== "string") return [];
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+async function loadIntelligenceContext(ownerId, prompt) {
+  const [memoryRows] = await pool.execute(
+    "SELECT id, kind, title, content, tags, importance, created_at, updated_at FROM memories WHERE owner_id = ? ORDER BY updated_at DESC LIMIT 100",
+    [ownerId],
+  );
+  const normalizedMemories = memoryRows.map((row) => ({
+    ...row,
+    tags: parseJsonArray(row.tags),
+  }));
+  const rankedMemories = rankRecords(normalizedMemories, prompt, 14);
+  const memories = rankedMemories.filter((item) => item.kind !== "correction").slice(0, 7);
+  const lessons = rankedMemories.filter((item) => item.kind === "correction").slice(0, 5);
+
+  const [knowledgeRows] = await pool.execute(
+    "SELECT id, title, content, source_url, tags, created_at, updated_at FROM knowledge_sources WHERE owner_id = ? ORDER BY updated_at DESC LIMIT 100",
+    [ownerId],
+  );
+  const normalizedKnowledge = knowledgeRows.map((row) => ({
+    ...row,
+    tags: parseJsonArray(row.tags),
+  }));
+  const knowledge = rankKnowledge(normalizedKnowledge, prompt, 5);
+  return {
+    memories: asPromptRecords(memories),
+    lessons: asPromptRecords(lessons),
+    knowledge,
+  };
+}
+
+async function listMemories(reqUrl, res, ownerId) {
+  const query = (reqUrl.searchParams.get("q") || "").trim().slice(0, 160);
+  const [rows] = await pool.execute(
+    "SELECT id, kind, title, content, tags, importance, created_at, updated_at FROM memories WHERE owner_id = ? ORDER BY updated_at DESC LIMIT 100",
+    [ownerId],
+  );
+  const normalized = rows.map((row) => ({ ...row, tags: parseJsonArray(row.tags) }));
+  const items = query ? rankRecords(normalized, query, 100) : normalized;
+  sendJson(res, 200, { memories: items });
+}
+
+async function createMemory(req, res, ownerId) {
+  const body = await readJson(req, 8192);
+  const item = normalizeMemory(body);
+  const id = crypto.randomUUID();
+  await pool.execute(
+    "INSERT INTO memories (id, owner_id, kind, title, content, tags, importance) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    [id, ownerId, item.kind, item.title, item.content, JSON.stringify(item.tags), item.importance],
+  );
+  sendJson(res, 201, { memory: { id, ...item } });
+}
+
+async function updateMemory(req, res, id, ownerId) {
+  const body = await readJson(req, 8192);
+  const item = normalizeMemory(body);
+  const [result] = await pool.execute(
+    "UPDATE memories SET kind = ?, title = ?, content = ?, tags = ?, importance = ? WHERE id = ? AND owner_id = ?",
+    [item.kind, item.title, item.content, JSON.stringify(item.tags), item.importance, id, ownerId],
+  );
+  if (!result.affectedRows) {
+    const [existing] = await pool.execute(
+      "SELECT id FROM memories WHERE id = ? AND owner_id = ? LIMIT 1",
+      [id, ownerId],
+    );
+    if (!existing.length) return sendJson(res, 404, { error: "Memori tidak ditemukan." });
+  }
+  sendJson(res, 200, { memory: { id, ...item } });
+}
+
+async function deleteMemory(req, res, id, ownerId) {
+  const [result] = await pool.execute(
+    "DELETE FROM memories WHERE id = ? AND owner_id = ?",
+    [id, ownerId],
+  );
+  if (!result.affectedRows) return sendJson(res, 404, { error: "Memori tidak ditemukan." });
+  sendJson(res, 200, { ok: true });
+}
+
+async function listKnowledge(reqUrl, res, ownerId) {
+  const query = (reqUrl.searchParams.get("q") || "").trim().slice(0, 160);
+  const [rows] = await pool.execute(
+    "SELECT id, title, content, source_url, tags, created_at, updated_at FROM knowledge_sources WHERE owner_id = ? ORDER BY updated_at DESC LIMIT 100",
+    [ownerId],
+  );
+  const normalized = rows.map((row) => ({ ...row, tags: parseJsonArray(row.tags) }));
+  const knowledge = query ? rankKnowledge(normalized, query, 100) : normalized;
+  sendJson(res, 200, { knowledge });
+}
+
+async function createKnowledge(req, res, ownerId) {
+  const body = await readJson(req, 16000);
+  const item = normalizeKnowledge(body);
+  const id = crypto.randomUUID();
+  await pool.execute(
+    "INSERT INTO knowledge_sources (id, owner_id, title, content, source_url, tags) VALUES (?, ?, ?, ?, ?, ?)",
+    [id, ownerId, item.title, item.content, item.sourceUrl || null, JSON.stringify(item.tags)],
+  );
+  sendJson(res, 201, { knowledge: { id, ...item } });
+}
+
+async function updateKnowledge(req, res, id, ownerId) {
+  const body = await readJson(req, 16000);
+  const item = normalizeKnowledge(body);
+  const [result] = await pool.execute(
+    "UPDATE knowledge_sources SET title = ?, content = ?, source_url = ?, tags = ? WHERE id = ? AND owner_id = ?",
+    [item.title, item.content, item.sourceUrl || null, JSON.stringify(item.tags), id, ownerId],
+  );
+  if (!result.affectedRows) {
+    const [existing] = await pool.execute(
+      "SELECT id FROM knowledge_sources WHERE id = ? AND owner_id = ? LIMIT 1",
+      [id, ownerId],
+    );
+    if (!existing.length) return sendJson(res, 404, { error: "Sumber pengetahuan tidak ditemukan." });
+  }
+  sendJson(res, 200, { knowledge: { id, ...item } });
+}
+
+async function deleteKnowledge(req, res, id, ownerId) {
+  const [result] = await pool.execute(
+    "DELETE FROM knowledge_sources WHERE id = ? AND owner_id = ?",
+    [id, ownerId],
+  );
+  if (!result.affectedRows) return sendJson(res, 404, { error: "Sumber pengetahuan tidak ditemukan." });
+  sendJson(res, 200, { ok: true });
+}
+
+async function intelligenceStatus(res, ownerId) {
+  const [[memoryCount]] = await pool.execute(
+    "SELECT COUNT(*) AS total FROM memories WHERE owner_id = ?",
+    [ownerId],
+  );
+  const [[knowledgeCount]] = await pool.execute(
+    "SELECT COUNT(*) AS total FROM knowledge_sources WHERE owner_id = ?",
+    [ownerId],
+  );
+  const [[evaluationCount]] = await pool.execute(
+    "SELECT COUNT(*) AS total FROM answer_evaluations WHERE owner_id = ?",
+    [ownerId],
+  );
+  sendJson(res, 200, {
+    reasoningCore: "active",
+    memory: { enabled: true, records: Number(memoryCount.total) },
+    knowledge: { enabled: true, records: Number(knowledgeCount.total) },
+    skills: listSkills(),
+    selfEvaluation: { enabled: true, evaluations: Number(evaluationCount.total), mode: "structural_checks" },
+    webResearch: { configured: researchConfigured(), provider: "Tavily", automatic: true },
+    binance: { mode: "read-only" },
+  });
+}
+
+async function listEvaluations(reqUrl, res, ownerId) {
+  const [rows] = await pool.execute(
+    "SELECT id, conversation_id, message_id, checks_json, flags_json, skill_ids, created_at FROM answer_evaluations WHERE owner_id = ? ORDER BY id DESC LIMIT 30",
+    [ownerId],
+  );
+  sendJson(res, 200, {
+    evaluations: rows.map((row) => ({
+      ...row,
+      checks: typeof row.checks_json === "string" ? JSON.parse(row.checks_json) : row.checks_json,
+      flags: parseJsonArray(row.flags_json),
+      skillIds: parseJsonArray(row.skill_ids),
+    })),
+  });
+}
+
 async function writeModelStream(req, res, ownerId) {
   const body = await readJson(req, 2 * 1024 * 1024);
   if (!providers.available().length)
@@ -599,7 +802,25 @@ async function writeModelStream(req, res, ownerId) {
     [conversationId],
   );
   const history = historyRows.reverse();
-  const messages = [{ role: "system", content: SYSTEM_PROMPTS[mode] }];
+  const selectedSkills = selectSkills({ prompt, attachmentCount: attachments.length });
+  const intelligence = await loadIntelligenceContext(ownerId, prompt);
+  let researchResults = [];
+  if (researchIntent(prompt) && researchConfigured() && !marketActionIntent(prompt)) {
+    try {
+      researchResults = await searchWeb(prompt);
+    } catch (error) {
+      log.warn("research.search_failed", { status: error.status || 500, message: error.message });
+    }
+  }
+  const systemMessage = buildSystemMessage({
+    basePrompt: SYSTEM_PROMPTS[mode],
+    skills: selectedSkills,
+    memories: intelligence.memories,
+    lessons: intelligence.lessons,
+    knowledge: intelligence.knowledge,
+    research: formatResearchContext(researchResults),
+  });
+  const messages = [{ role: "system", content: systemMessage }];
   for (const message of history) {
     if (message.role === "user" && message.id === userMessageId) {
       messages.push({
@@ -638,6 +859,8 @@ async function writeModelStream(req, res, ownerId) {
     userMessageId,
     title: conversation.title,
     prompt,
+    skills: selectedSkills.map((skill) => skill.id),
+    researchSources: researchResults.length,
     attachments: attachments.map(({ id, name, mimeType, size }) => ({
       id,
       name,
@@ -667,6 +890,32 @@ async function writeModelStream(req, res, ownerId) {
       "INSERT INTO messages (id, conversation_id, role, content) VALUES (?, ?, ?, ?)",
       [assistantId, conversationId, "assistant", assistantText],
     );
+    const quality = evaluateAnswer({
+      prompt,
+      answer: assistantText,
+      researchUsed: researchResults.length > 0,
+      skillIds: selectedSkills.map((skill) => skill.id),
+    });
+    try {
+      await pool.execute(
+        "INSERT INTO answer_evaluations (owner_id, conversation_id, message_id, checks_json, flags_json, skill_ids) VALUES (?, ?, ?, ?, ?, ?)",
+        [ownerId, conversationId, assistantId, JSON.stringify(quality.checks), JSON.stringify(quality.flags), JSON.stringify(selectedSkills.map((skill) => skill.id))],
+      );
+    } catch (evaluationError) {
+      log.warn("ai.evaluation_write_failed", { message: evaluationError.message, conversationId });
+    }
+    if (researchResults.length) {
+      try {
+        for (const source of researchResults) {
+          await pool.execute(
+            "INSERT INTO answer_sources (owner_id, message_id, title, source_url, published_date) VALUES (?, ?, ?, ?, ?)",
+            [ownerId, assistantId, source.title.slice(0, 180), source.sourceUrl, source.publishedDate || null],
+          );
+        }
+      } catch (sourceError) {
+        log.warn("ai.source_write_failed", { message: sourceError.message, conversationId });
+      }
+    }
     if (priorAnswerIds.length) {
       const placeholders = priorAnswerIds.map(() => "?").join(",");
       await pool.execute(
@@ -697,7 +946,14 @@ async function writeModelStream(req, res, ownerId) {
       completionChars: assistantText.length,
     });
     finished = true;
-    writeSse(res, { type: "done", messageId: assistantId });
+    writeSse(res, {
+      type: "done",
+      messageId: assistantId,
+      skills: selectedSkills.map((skill) => skill.id),
+      researchSources: researchResults.map(({ title, sourceUrl, publishedDate }) => ({ title, sourceUrl, publishedDate })),
+      reviewRecommended: quality.reviewRecommended,
+      qualityFlags: quality.flags,
+    });
     res.end();
   } catch (error) {
     if (controller.signal.aborted || res.destroyed) return;
@@ -743,7 +999,12 @@ async function feedback(req, res, ownerId) {
     value,
     messageId,
   ]);
-  sendJson(res, 200, { ok: true });
+  const note = cleanText(body.note || "", 1000);
+  await pool.execute(
+    "INSERT INTO feedback_events (owner_id, message_id, value, note) VALUES (?, ?, ?, ?)",
+    [ownerId, messageId, value, note || null],
+  );
+  sendJson(res, 200, { ok: true, recorded: true, noteSaved: Boolean(note) });
 }
 
 async function serveStatic(req, res, pathname) {
@@ -876,6 +1137,45 @@ async function route(req, res) {
       active: providers.available().map((provider) => provider.id),
       providers: providers.describe(),
     });
+  }
+  if (req.method === "GET" && pathname === "/api/intelligence/status")
+    return intelligenceStatus(res, ownerId);
+  if (req.method === "GET" && pathname === "/api/skills")
+    return sendJson(res, 200, { skills: listSkills() });
+  if (req.method === "GET" && pathname === "/api/evaluations")
+    return listEvaluations(url, res, ownerId);
+  if (req.method === "GET" && pathname === "/api/memories")
+    return listMemories(url, res, ownerId);
+  if (req.method === "POST" && pathname === "/api/memories") {
+    if (!enforceLimit(limiters.intelligence, ownerId, res)) return;
+    return createMemory(req, res, ownerId);
+  }
+  if (req.method === "GET" && pathname === "/api/knowledge")
+    return listKnowledge(url, res, ownerId);
+  if (req.method === "POST" && pathname === "/api/knowledge") {
+    if (!enforceLimit(limiters.intelligence, ownerId, res)) return;
+    return createKnowledge(req, res, ownerId);
+  }
+  if (req.method === "POST" && pathname === "/api/research/search") {
+    if (!enforceLimit(limiters.chat, ownerId, res)) return;
+    if (!researchConfigured()) return sendJson(res, 503, { error: "Pencarian web belum dikonfigurasi. Tambahkan TAVILY_API_KEY melalui Secrets server." });
+    const body = await readJson(req, 8192);
+    const query = cleanText(body.query || "", 380);
+    if (marketActionIntent(query)) return sendJson(res, 403, { error: "Pencarian otomatis untuk permintaan sinyal atau tindakan aset kripto dinonaktifkan." });
+    const results = await searchWeb(query);
+    return sendJson(res, 200, { query, results });
+  }
+  const memoryMatch = pathname.match(/^\/api\/memories\/([0-9a-f-]{36})$/i);
+  if (memoryMatch && (req.method === "PATCH" || req.method === "DELETE")) {
+    if (!enforceLimit(limiters.intelligence, ownerId, res)) return;
+    if (req.method === "PATCH") return updateMemory(req, res, memoryMatch[1], ownerId);
+    return deleteMemory(req, res, memoryMatch[1], ownerId);
+  }
+  const knowledgeMatch = pathname.match(/^\/api\/knowledge\/([0-9a-f-]{36})$/i);
+  if (knowledgeMatch && (req.method === "PATCH" || req.method === "DELETE")) {
+    if (!enforceLimit(limiters.intelligence, ownerId, res)) return;
+    if (req.method === "PATCH") return updateKnowledge(req, res, knowledgeMatch[1], ownerId);
+    return deleteKnowledge(req, res, knowledgeMatch[1], ownerId);
   }
   if (req.method === "POST" && pathname === "/api/chat") {
     if (!enforceLimit(limiters.chat, ownerId, res)) return;

@@ -369,6 +369,25 @@
     const attachments = fileChips(message.attachments);
     if (attachments) body.append(attachments);
     body.append(content);
+    if (role === "assistant" && Array.isArray(message.sources) && message.sources.length) {
+      const sourceList = document.createElement("div");
+      sourceList.className = "message-sources";
+      const sourceHeading = document.createElement("strong");
+      sourceHeading.textContent = "Sumber referensi";
+      sourceList.append(sourceHeading);
+      for (const source of message.sources) {
+        let parsed;
+        try { parsed = new URL(source.sourceUrl); } catch { continue; }
+        if (parsed.protocol !== "https:" && parsed.protocol !== "http:") continue;
+        const link = document.createElement("a");
+        link.href = parsed.href;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = source.title || parsed.hostname;
+        sourceList.append(link);
+      }
+      if (sourceList.querySelector("a")) body.append(sourceList);
+    }
     if (role === "assistant" && !options.streaming) {
       const tools = document.createElement("div");
       tools.className = "message-tools";
@@ -760,6 +779,7 @@
                   id: event.messageId,
                   role: "assistant",
                   content: streamContent,
+                  sources: Array.isArray(event.researchSources) ? event.researchSources : [],
                 },
                 { lastAssistant: true },
               );
@@ -1030,10 +1050,14 @@
       }
     } else if (action === "feedback") {
       const value = Number(button.dataset.feedback);
+      let note = "";
+      if (value < 0) {
+        note = window.prompt("Bagian apa yang perlu diperbaiki? (opsional)") || "";
+      }
       try {
         await api("/api/feedback", {
           method: "POST",
-          body: JSON.stringify({ messageId, value }),
+          body: JSON.stringify({ messageId, value, note }),
         });
         setFeedbackButtonState(button, value);
         toast(
