@@ -23,3 +23,20 @@
 - [x] **Kesiapan deploy satu langkah** — Tambah `render.yaml` (Blueprint Render), `fly.toml`, `railway.json`, `.dockerignore`, dan workflow `Docker image` yang membangun serta mendorong image ke `ghcr.io/murohito9-sudo/binance` setiap push ke `main`. Pisahkan liveness (`GET /api/live`, selalu 200) dari readiness (`GET /api/health`, 503 bila database belum siap) agar platform tidak me-restart container hanya karena database terlambat siap. Panduan langkah demi langkah, daftar secret, verifikasi pasca-deploy, dan tabel diagnosis ada di `docs/deploy.md`.
 - [ ] **Tautan Nalar dapat diakses (tetap menunggu pemilik)** — Konfigurasi sudah siap, tetapi URL HTTPS hanya muncul setelah pemilik membuat akun platform (Render/Fly.io/Railway/VPS), mengisi secret, dan menyalakan MySQL. Setelah itu tautan tetap hanya bisa dimasuki pemilik; mode demo atau multi-user adalah keputusan produk terpisah.
 
+
+
+## NALAR 2.0 — delivered on feat/nalar-2.0-intelligence
+
+- [x] **Reasoning orchestration** — task-aware system directive; separate facts, inference, assumptions, and uncertainty; do not expose private chain-of-thought.
+- [x] **Owner-controlled long-term memory** — MySQL-backed preference/profile/project/goal/fact/correction records with relevance retrieval, CRUD endpoints, and owner UI. Secrets are rejected; user controls retention.
+- [x] **Skills Engine** — allowlisted general, document, research, Binance read-only, and coding skills. Skills are instruction packs, not arbitrary code execution.
+- [x] **Experience feedback and evaluation** — record helpful/not-helpful feedback and optional correction notes; structural answer checks are stored. Only owner-saved correction records are reused as lessons; no automatic model training.
+- [x] **Knowledge base** — owner-curated notes and optional HTTPS source references with retrieval and CRUD.
+- [x] **Optional web research** — Tavily Search adapter controlled by `TAVILY_API_KEY`; no fabricated sources, search result snippets retained as references; conservative exclusion for crypto trading/signal prompts.
+- [x] **Persistent source references** — sources linked to assistant message IDs and rendered in current and reopened conversations.
+- [x] **Intelligence center UI** — manage memories, verified corrections, knowledge sources, and optional research from the owner sidebar.
+- [x] **Additive database migration** — migration 003 creates new tables only; no removal of earlier conversation data.
+- [ ] **Live deployment verification** — requires owner-controlled runtime secrets, database, and hosting.
+- [ ] **OAuth + Tavily end-to-end verification** — unit tests do not replace real owner login and real provider checks.
+- [ ] **Multi-provider model picker and model parameter controls** — remains a later iteration; provider fallback is retained.
+- [ ] **Semantic/vector retrieval and independent factuality benchmark** — not claimed by this release; current memory/knowledge matching uses keyword relevance and answer checks are structural only.
