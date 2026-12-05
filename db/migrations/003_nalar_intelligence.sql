@@ -46,3 +46,17 @@ CREATE TABLE IF NOT EXISTS feedback_events (
   INDEX feedback_owner_created (owner_id, created_at),
   INDEX feedback_message (message_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS answer_sources (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  owner_id CHAR(36) NOT NULL,
+  message_id CHAR(36) NOT NULL,
+  title VARCHAR(180) NOT NULL,
+  source_url VARCHAR(1000) NOT NULL,
+  published_date VARCHAR(40) NULL,
+  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  INDEX answer_sources_message (message_id),
+  INDEX answer_sources_owner_created (owner_id, created_at),
+  CONSTRAINT answer_sources_message_fk FOREIGN KEY (message_id)
+    REFERENCES messages (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
