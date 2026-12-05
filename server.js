@@ -37,6 +37,10 @@ const limiters = {
     limit: CONFIG.rateLimit.uploadPerMinute,
     windowMs: 60_000,
   }),
+  intelligence: createLimiter({
+    limit: 40,
+    windowMs: 60_000,
+  }),
 };
 let migrationState = { current: null, total: 0, ran: [] };
 const UUID_RE =
@@ -589,7 +593,13 @@ async function updateMemory(req, res, id, ownerId) {
     "UPDATE memories SET kind = ?, title = ?, content = ?, tags = ?, importance = ? WHERE id = ? AND owner_id = ?",
     [item.kind, item.title, item.content, JSON.stringify(item.tags), item.importance, id, ownerId],
   );
-  if (!result.affectedRows) return sendJson(res, 404, { error: "Memori tidak ditemukan." });
+  if (!result.affectedRows) {
+    const [existing] = await pool.execute(
+      "SELECT id FROM memories WHERE id = ? AND owner_id = ? LIMIT 1",
+      [id, ownerId],
+    );
+    if (!existing.length) return sendJson(res, 404, { error: "Memori tidak ditemukan." });
+  }
   sendJson(res, 200, { memory: { id, ...item } });
 }
 
@@ -631,7 +641,13 @@ async function updateKnowledge(req, res, id, ownerId) {
     "UPDATE knowledge_sources SET title = ?, content = ?, source_url = ?, tags = ? WHERE id = ? AND owner_id = ?",
     [item.title, item.content, item.sourceUrl || null, JSON.stringify(item.tags), id, ownerId],
   );
-  if (!result.affectedRows) return sendJson(res, 404, { error: "Sumber pengetahuan tidak ditemukan." });
+  if (!result.affectedRows) {
+    const [existing] = await pool.execute(
+      "SELECT id FROM knowledge_sources WHERE id = ? AND owner_id = ? LIMIT 1",
+      [id, ownerId],
+    );
+    if (!existing.length) return sendJson(res, 404, { error: "Sumber pengetahuan tidak ditemukan." });
+  }
   sendJson(res, 200, { knowledge: { id, ...item } });
 }
 
@@ -1130,12 +1146,16 @@ async function route(req, res) {
     return listEvaluations(url, res, ownerId);
   if (req.method === "GET" && pathname === "/api/memories")
     return listMemories(url, res, ownerId);
-  if (req.method === "POST" && pathname === "/api/memories")
+  if (req.method === "POST" && pathname === "/api/memories") {
+    if (!enforceLimit(limiters.intelligence, ownerId, res)) return;
     return createMemory(req, res, ownerId);
+  }
   if (req.method === "GET" && pathname === "/api/knowledge")
     return listKnowledge(url, res, ownerId);
-  if (req.method === "POST" && pathname === "/api/knowledge")
+  if (req.method === "POST" && pathname === "/api/knowledge") {
+    if (!enforceLimit(limiters.intelligence, ownerId, res)) return;
     return createKnowledge(req, res, ownerId);
+  }
   if (req.method === "POST" && pathname === "/api/research/search") {
     if (!enforceLimit(limiters.chat, ownerId, res)) return;
     if (!researchConfigured()) return sendJson(res, 503, { error: "Pencarian web belum dikonfigurasi. Tambahkan TAVILY_API_KEY melalui Secrets server." });
@@ -1146,15 +1166,17 @@ async function route(req, res) {
     return sendJson(res, 200, { query, results });
   }
   const memoryMatch = pathname.match(/^\/api\/memories\/([0-9a-f-]{36})$/i);
-  if (memoryMatch && req.method === "PATCH")
-    return updateMemory(req, res, memoryMatch[1], ownerId);
-  if (memoryMatch && req.method === "DELETE")
+  if (memoryMatch && (req.method === "PATCH" || req.method === "DELETE")) {
+    if (!enforceLimit(limiters.intelligence, ownerId, res)) return;
+    if (req.method === "PATCH") return updateMemory(req, res, memoryMatch[1], ownerId);
     return deleteMemory(req, res, memoryMatch[1], ownerId);
+  }
   const knowledgeMatch = pathname.match(/^\/api\/knowledge\/([0-9a-f-]{36})$/i);
-  if (knowledgeMatch && req.method === "PATCH")
-    return updateKnowledge(req, res, knowledgeMatch[1], ownerId);
-  if (knowledgeMatch && req.method === "DELETE")
+  if (knowledgeMatch && (req.method === "PATCH" || req.method === "DELETE")) {
+    if (!enforceLimit(limiters.intelligence, ownerId, res)) return;
+    if (req.method === "PATCH") return updateKnowledge(req, res, knowledgeMatch[1], ownerId);
     return deleteKnowledge(req, res, knowledgeMatch[1], ownerId);
+  }
   if (req.method === "POST" && pathname === "/api/chat") {
     if (!enforceLimit(limiters.chat, ownerId, res)) return;
     return writeModelStream(req, res, ownerId);
